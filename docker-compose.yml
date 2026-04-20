@@ -1,0 +1,157 @@
+version: '3.8'
+networks:
+  default:
+    external: true
+    name: nas-resource
+services:
+  chinesesubfinder:
+    container_name: chinesesubfinder
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+        reservations:
+          memory: 512M
+    environment:
+      - PGID=101
+      - PUID=1026
+      - TZ=Asia/Shanghai
+    image: allanpk716/chinesesubfinder:latest-lite
+    ports:
+      - '19035:19035'
+    restart: unless-stopped
+    volumes:
+      - /volume1/docker/mediaserver/chinesesubfinder/cache:/app/cache
+      - /volume1/docker/mediaserver/chinesesubfinder/config:/config
+      - /volume4/Media/movies:/media/movies
+      - /volume4/Media/series:/media/series
+      - /volume4/Media/anime:/media/anime
+  flaresolverr:
+    container_name: flaresolverr
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+        reservations:
+          memory: 512M
+    environment:
+      - LOG_LEVEL=info
+      - PROXY_URL=http://192.168.71.190:7890
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    ports:
+      - '8191:8191'
+    restart: unless-stopped
+  jackett:
+    container_name: jackett
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+        reservations:
+          memory: 512M
+    environment:
+      - PGID=101
+      - PUID=1026
+      - TZ=Asia/Shanghai
+      - AUTO_UPDATE=true
+    image: lscr.io/linuxserver/jackett:latest
+    ports:
+      - '9117:9117'
+    restart: unless-stopped
+    volumes:
+      - /volume1/docker/mediaserver/jackett/config:/config
+      - /volume4/Download:/Downloads
+  jellyfin:
+    container_name: jellyfin
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      - PGID=101
+      - PUID=1026
+      - TZ=Asia/Shanghai
+    image: jellyfin/jellyfin:latest
+    ports:
+      - '8096:8096'
+    restart: unless-stopped
+    volumes:
+      - /volume1/docker/mediaserver/jellyfin/cache:/cache
+      - /volume1/docker/mediaserver/jellyfin/config:/config
+      - /volume4/Media:/data
+  peerbanhelper:
+    container_name: peerbanhelper
+    environment:
+      - PGID=101
+      - PUID=1026
+      - TZ=Asia/Shanghai
+    image: registry.cn-hangzhou.aliyuncs.com/ghostchu/peerbanhelper:latest
+    ports:
+      - '9898:9898'
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes:
+      - /volume1/docker/mediaserver/peerbanhelper:/app/data
+  qbittorrent:
+    container_name: qbittorrent
+    environment:
+      - GID=101
+      - UID=1026
+      - TZ=Asia/Shanghai
+      - UMASK=022
+      - QB_WEBUI_PORT=8080
+      - QB_EE_BIN=false
+      - QB_TRACKERS_UPDATE_AUTO=true
+      - QB_TRACKERS_LIST_URL="https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all.txt"
+      - QB_DOWNLOADS_DIRECTORY=/Downloads
+      - ENABLE_CHOWN_DOWNLOADS=true
+      - ENABLE_CHOWN_R_DOWNLOADS=true
+    image: johngong/qbittorrent:latest
+    ports:
+      - '8080:8080'
+      - '6881:6881'
+      - 6881:6881/udp
+    restart: unless-stopped
+    stop_grace_period: 10m
+    volumes:
+      - /volume1/docker/mediaserver/qBittorrent:/config
+      - /volume4/Download:/Downloads
+  radarr:
+    container_name: radarr
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+        reservations:
+          memory: 512M
+    environment:
+      - PGID=101
+      - PUID=1026
+      - TZ=Asia/Shanghai
+    image: lscr.io/linuxserver/radarr:latest
+    ports:
+      - '7878:7878'
+    restart: unless-stopped
+    volumes:
+      - /volume1/docker/mediaserver/radarr/config:/config
+      - /volume4/Download:/Downloads
+      - /volume4/Media/movies:/movies
+  sonarr:
+    container_name: sonarr
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+        reservations:
+          memory: 512M
+    environment:
+      - PGID=101
+      - PUID=1026
+      - TZ=Asia/Shanghai
+    image: lscr.io/linuxserver/sonarr:latest
+    ports:
+      - '8989:8989'
+    restart: unless-stopped
+    volumes:
+      - /volume1/docker/mediaserver/sonarr/config:/config
+      - /volume4/Download:/Downloads
+      - /volume4/Media/series:/data/series
+      - /volume4/Media/anime:/data/anime
