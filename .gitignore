@@ -1,6 +1,14 @@
-# cache files
-**/cache/
+# ── Runtime / PID ──────────────────────────────────────────
+*.pid
+ipc-socket
+lockfile
 
-# log files
-*.log
-**/*log*.*
+# ── Databases ──────────────────────────────────────────────
+chinesesubfinder/*
+flaresolverr/*
+jackett/*
+jellyfin/*
+peerbanhelper/*
+qBittorrent/*
+radarr/*
+sonarr/*

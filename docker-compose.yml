@@ -58,7 +58,7 @@ services:
       - PUID=1026
       - TZ=Asia/Shanghai
     group_add:
-      - 937
+      - "937"
     image: jellyfin/jellyfin:latest
     ports:
       - '8096:8096'
