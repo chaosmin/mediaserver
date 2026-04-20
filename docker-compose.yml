@@ -6,17 +6,13 @@ networks:
 services:
   chinesesubfinder:
     container_name: chinesesubfinder
-    deploy:
-      resources:
-        limits:
-          memory: 2048M
-        reservations:
-          memory: 512M
     environment:
       - PGID=101
       - PUID=1026
       - TZ=Asia/Shanghai
     image: allanpk716/chinesesubfinder:latest-lite
+    mem_limit: 1024m
+    mem_reservation: 256m
     ports:
       - '19035:19035'
     restart: unless-stopped
@@ -28,33 +24,25 @@ services:
       - /volume4/Media/anime:/media/anime
   flaresolverr:
     container_name: flaresolverr
-    deploy:
-      resources:
-        limits:
-          memory: 2048M
-        reservations:
-          memory: 512M
     environment:
       - LOG_LEVEL=info
       - PROXY_URL=http://192.168.71.190:7890
     image: ghcr.io/flaresolverr/flaresolverr:latest
+    mem_limit: 1024m
+    mem_reservation: 256m
     ports:
       - '8191:8191'
     restart: unless-stopped
   jackett:
     container_name: jackett
-    deploy:
-      resources:
-        limits:
-          memory: 1024M
-        reservations:
-          memory: 512M
     environment:
       - PGID=101
       - PUID=1026
       - TZ=Asia/Shanghai
       - AUTO_UPDATE=true
     image: lscr.io/linuxserver/jackett:latest
+    mem_limit: 512m
+    mem_reservation: 128m
     ports:
       - '9117:9117'
     restart: unless-stopped
@@ -69,6 +57,8 @@ services:
       - PGID=101
       - PUID=1026
       - TZ=Asia/Shanghai
+    group_add:
+      - 937
     image: jellyfin/jellyfin:latest
     ports:
       - '8096:8096'
@@ -84,6 +74,8 @@ services:
       - PUID=1026
       - TZ=Asia/Shanghai
     image: registry.cn-hangzhou.aliyuncs.com/ghostchu/peerbanhelper:latest
+    mem_limit: 1024m
+    mem_reservation: 512m
     ports:
       - '9898:9898'
     restart: unless-stopped
@@ -100,15 +92,17 @@ services:
       - QB_WEBUI_PORT=8080
       - QB_EE_BIN=false
       - QB_TRACKERS_UPDATE_AUTO=true
-      - QB_TRACKERS_LIST_URL="https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all.txt"
+      - QB_TRACKERS_LIST_URL=https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all.txt
       - QB_DOWNLOADS_DIRECTORY=/Downloads
       - ENABLE_CHOWN_DOWNLOADS=true
       - ENABLE_CHOWN_R_DOWNLOADS=true
     image: johngong/qbittorrent:latest
+    mem_limit: 4096m
+    mem_reservation: 512m
     ports:
       - '8080:8080'
-      - '6881:6881'
-      - 6881:6881/udp
+      - '6881:6881/tcp'
+      - '6881:6881/udp'
     restart: unless-stopped
     stop_grace_period: 10m
     volumes:
@@ -116,17 +110,13 @@ services:
       - /volume4/Download:/Downloads
   radarr:
     container_name: radarr
-    deploy:
-      resources:
-        limits:
-          memory: 1024M
-        reservations:
-          memory: 512M
     environment:
       - PGID=101
       - PUID=1026
       - TZ=Asia/Shanghai
     image: lscr.io/linuxserver/radarr:latest
+    mem_limit: 1024m
+    mem_reservation: 256m
     ports:
       - '7878:7878'
     restart: unless-stopped
@@ -136,17 +126,13 @@ services:
       - /volume4/Media/movies:/movies
   sonarr:
     container_name: sonarr
-    deploy:
-      resources:
-        limits:
-          memory: 1024M
-        reservations:
-          memory: 512M
     environment:
       - PGID=101
       - PUID=1026
       - TZ=Asia/Shanghai
     image: lscr.io/linuxserver/sonarr:latest
+    mem_limit: 1024m
+    mem_reservation: 256m
     ports:
       - '8989:8989'
     restart: unless-stopped
