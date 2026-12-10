@@ -1,0 +1,152 @@
+# Agent.md
+
+面向 AI Agent / 运维者的媒体栈指南。本文件描述 NAS 上的**真实部署状态**，动手前请先读完。
+
+## 主机环境
+
+| 项目 | 值 |
+|---|---|
+| 硬件 | Synology DS920+（Intel Celeron J4125，4 核，20 GB RAM） |
+| 系统 | Synology DSM 7.4.x |
+| 容器 | Container Manager（Docker Compose v2） |
+| 登录 | `ssh minchao@192.168.71.39` |
+| 配置仓库 | `/volume1/docker/mediaserver/`（本目录即 git 仓库） |
+| 媒体库根 | `/volume4/Media/`（`movies` / `series` / `anime`） |
+| 下载目录 | `/volume4/Download/` |
+
+> **权限提醒**：SSH 用户 `minchao` 属于 `administrators`，但**没有 docker 权限**，`sudo` 也需要密码。因此不要指望从 SSH 直接 `docker ps`；排查请走服务自身的 HTTP API、配置文件与日志。
+
+## 服务清单
+
+| 服务 | 容器名 | 端口 | 作用 |
+|---|---|---|---|
+| Jellyfin | `jellyfin` | 8096 | 媒体服务器（Intel QSV 硬解硬转） |
+| qBittorrent | `qbittorrent` | 8080 / 6881 | 下载器，WebUI 在 8080 |
+| Radarr | `radarr` | 7878 | 电影自动化 |
+| Sonarr | `sonarr` | 8989 | 剧集 / 动画自动化 |
+| Jackett | `jackett` | 9117 | 索引器聚合 |
+| FlareSolverr | `flaresolverr` | 8191 | 为 Jackett 绕过 Cloudflare |
+| PeerBanHelper | `peerbanhelper` | 9898 | qBittorrent 对端过滤 |
+
+## 网络
+
+所有容器共用外部 bridge 网络 `nas-resource`，启动前必须已存在：
+
+```bash
+docker network create nas-resource
+```
+
+容器之间用 `container_name` 互访，例如 Sonarr 的下载客户端地址填 `http://qbittorrent:8080`。
+
+## 代理架构
+
+NAS 上运行 mihomo，`mixed-port` 监听 **7890**（同时支持 HTTP 与 SOCKS5）。
+
+- 宿主机 / 局域网：`http://192.168.71.39:7890`
+- 容器内：`http://172.18.0.1:7890`（docker bridge 网关）
+
+Jellyfin、qBittorrent、FlareSolverr 通过 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量走代理。
+
+### qBittorrent 的代理必须分项配置
+
+qBittorrent 5.x 的代理开关是分项的，**绝不能整块开启**：
+
+| 配置项 | 值 | 说明 |
+|---|---|---|
+| `Proxy\Profiles\BitTorrent` | `false` | **必须关闭**。HTTP 代理无法承载 BT peer 连接与 DHT(UDP)，开启会导致 `firewalled`、DHT 节点归零、下载速度归零 |
+| `Session\ProxyPeerConnections` | `false` | 同上，peer 连接必须直连 |
+| `Proxy\Profiles\RSS` | `true` | 动漫花园（`share.dmhy.org`）等 RSS 需要代理，保持开启 |
+| `Proxy\Profiles\Misc` | `true` | 搜索等杂项走代理 |
+
+> **历史故障**：曾把 BT 与 peer 连接一并指向 HTTP 代理，导致 287 个种子全部停滞、状态长期 `firewalled`。修正为 BT 直连、RSS 走代理后恢复 `connected`，DHT 节点回到 250+。
+
+## 端口
+
+qBittorrent 的监听端口**必须**是 `6881`，与 compose 中 `6881:6881/tcp` 和 `6881:6881/udp` 的映射一致。
+
+改 WebUI 里的监听端口而不改映射 → 入站不通 → 显示 `firewalled`。路由器侧目前靠 UPnP 自动映射；建议额外为 6881 做静态端口转发，比 UPnP 稳定。
+
+## 用户与权限
+
+- linuxserver.io 系列镜像：`PUID=1026` / `PGID=101` / `TZ=Asia/Shanghai`
+- `johngong/qbittorrent` 镜像：用 `UID` / `GID`（**不是** PUID/PGID）
+
+## 硬件转码
+
+Jellyfin 通过 `/dev/dri` 加 `group_add: ["937"]`（DSM 的 render 组）使用 Intel QSV，J4125 支持 H.264 / HEVC 硬解。
+
+转码时 `ffmpeg` 会吃满一个核心（`ps` 里可见 100% CPU），属正常现象，不要误判为故障。
+
+## 目录挂载
+
+| 容器 | 宿主路径 | 容器路径 |
+|---|---|---|
+| radarr | `/volume4/Download` | `/Downloads` |
+| | `/volume4/Media/movies` | `/movies` |
+| sonarr | `/volume4/Download` | `/Downloads` |
+| | `/volume4/Media/series` | `/data/series` |
+| | `/volume4/Media/anime` | `/data/anime` |
+| jellyfin | `/volume4/Media` | `/data` |
+| jackett | `/volume4/Download` | `/Downloads` |
+
+> **已知限制（硬链接）**：`/Downloads` 与媒体库在容器内是**不同的挂载点**，因此 Sonarr/Radarr 导入时只能**复制**文件，会额外占用一倍空间。若想启用硬链接，需要把 `/volume4` 作为单一挂载点挂进去（例如 `- /volume4:/volume4`），再统一使用同一前缀路径。
+
+## 内存限制
+
+| 服务 | mem_limit | mem_reservation |
+|---|---|---|
+| Radarr | 1024 MB | 256 MB |
+| Sonarr | 1024 MB | 256 MB |
+| Jackett | 512 MB | 128 MB |
+| FlareSolverr | 1024 MB | 256 MB |
+| PeerBanHelper | 1024 MB | 512 MB |
+| qBittorrent | 无 | 无 |
+| Jellyfin | 无（避免限制削峰影响转码） | — |
+
+## 常用操作
+
+所有命令在 `/volume1/docker/mediaserver/` 下执行（需 docker 权限，建议在 DSM 任务计划或 Container Manager 里跑）：
+
+```bash
+docker compose ps                             # 查看状态
+docker compose up -d                          # 启动全部
+docker compose restart sonarr                 # 重启单个服务
+docker compose logs -f sonarr                 # 跟随日志
+docker compose pull && docker compose up -d   # 拉取新镜像并重建
+```
+
+改完 `docker-compose.yml` **必须** `docker compose up -d` 才生效，`restart` 不会应用新的挂载或端口。
+
+## 排查要点
+
+- **健康检查**：
+  - `GET http://127.0.0.1:7878/api/v3/health`（Radarr）
+  - `GET http://127.0.0.1:8989/api/v3/health`（Sonarr）
+  - 需带 `X-Api-Key` 头，返回 `[]` 即无告警。
+- **API Key 位置**：
+  - Radarr / Sonarr：`<service>/config/config.xml` 里的 `<ApiKey>`
+  - Jackett：`jackett/config/Jackett/ServerConfig.json` 里的 `APIKey`
+  - qBittorrent：`qBittorrent/qBittorrent/config/qBittorrent.conf`（`WebUI\Username`、`Password_PBKDF2`），且 `AuthSubnetWhitelist` 已放行 `192.168.71.0/24` 与 `172.18.0.0/16`。
+- **qBittorrent API 版本陷阱**：5.x 起暂停/恢复端点由 `torrents/pause|resume` 改为 `torrents/stop|start`，用旧名字会返回 404「端点不存在」。
+- **恶意种子**：部分索引器会投递伪装成剧集的 `.exe` / `.scr`。判据是文件魔数——Windows PE 为 `4d5a`（`MZ`），真实视频应为 `1a45dfa3`（Matroska）。Sonarr 会拒绝导入并卡在 `importPending`，正确处置是 blocklist 后从队列移除并删除文件。
+- **导入积压**：`importPending` 不一定是坏事，也可能是「非升级」（现有画质更好）。这类应在 blocklist 时把 `skipRedownload=true`，否则会无限循环抓取。
+- **队列状态口径**：Sonarr 队列里的 `paused` 来自下载客户端上报；若 qBittorrent 显示在下载而 Sonarr 仍显示 `paused`，等一个轮询周期（约 1 分钟）再看。
+
+## 维护脚本
+
+`scripts/` 下是 Jellyfin 中文元数据的辅助脚本，需在 NAS 上以 root 运行：
+
+| 脚本 | 作用 |
+|---|---|
+| `jf_cn_refresh.py` | 找出元数据仍是英文/日文的条目，备份本地 NFO 后让 Jellyfin 用 MetaShark 重新刮削中文元数据 |
+| `jf_tmdb_fix.py` | 给 Jellyfin 剧集补写 TMDB id，让 MetaShark 能抓到分集标题与简介 |
+
+两者都依赖 Jellyfin API，因媒体库设置了 `LocalMetadataReaderOrder=Nfo`，本地 NFO 会压过远程刮削器——脚本通过把 NFO 移开来让新元数据生效。
+
+## 新增服务约定
+
+1. 在 `docker-compose.yml` 追加 service，遵循现有缩进与键顺序风格。
+2. linuxserver.io 镜像用 `PUID=1026` / `PGID=101` / `TZ=Asia/Shanghai`。
+3. 配置挂到 `/volume1/docker/mediaserver/<service>/`。
+4. 设 `restart: unless-stopped`。
+5. 网络默认走 `nas-resource`，无需在 service 内重复声明 `networks`。

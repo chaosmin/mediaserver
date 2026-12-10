@@ -4,35 +4,19 @@ networks:
     external: true
     name: nas-resource
 services:
-  chinesesubfinder:
-    container_name: chinesesubfinder
-    environment:
-      - PGID=101
-      - PUID=1026
-      - TZ=Asia/Shanghai
-    image: allanpk716/chinesesubfinder:latest-lite
-    mem_limit: 1024m
-    mem_reservation: 256m
-    ports:
-      - '19035:19035'
-    restart: unless-stopped
-    volumes:
-      - /volume1/docker/mediaserver/chinesesubfinder/cache:/app/cache
-      - /volume1/docker/mediaserver/chinesesubfinder/config:/config
-      - /volume4/Media/movies:/media/movies
-      - /volume4/Media/series:/media/series
-      - /volume4/Media/anime:/media/anime
   flaresolverr:
     container_name: flaresolverr
     environment:
       - LOG_LEVEL=info
-      - PROXY_URL=http://192.168.71.190:7890
-    image: ghcr.io/flaresolverr/flaresolverr:latest
+      - PROXY_URL=http://172.18.0.1:7890
+      - CHROME_FLAGS=--disable-features=ChangeStackGuardOnFork
+    image: ghcr.io/flaresolverr/flaresolverr:v3.3.21
     mem_limit: 1024m
     mem_reservation: 256m
     ports:
       - '8191:8191'
     restart: unless-stopped
+    shm_size: 1gb
   jackett:
     container_name: jackett
     environment:
@@ -57,6 +41,8 @@ services:
       - PGID=101
       - PUID=1026
       - TZ=Asia/Shanghai
+      - HTTP_PROXY=http://172.18.0.1:7890
+      - HTTPS_PROXY=http://172.18.0.1:7890
     group_add:
       - "937"
     image: jellyfin/jellyfin:latest
@@ -96,9 +82,9 @@ services:
       - QB_DOWNLOADS_DIRECTORY=/Downloads
       - ENABLE_CHOWN_DOWNLOADS=true
       - ENABLE_CHOWN_R_DOWNLOADS=true
+      - HTTP_PROXY=http://172.18.0.1:7890
+      - HTTPS_PROXY=http://172.18.0.1:7890
     image: johngong/qbittorrent:latest
-    mem_limit: 4096m
-    mem_reservation: 512m
     ports:
       - '8080:8080'
       - '6881:6881/tcp'

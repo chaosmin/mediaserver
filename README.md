@@ -12,7 +12,6 @@ Docker Compose stack for a self-hosted home media server running on a Synology D
 | [Sonarr](https://sonarr.tv) | 8989 | TV series & anime automation |
 | [Jackett](https://github.com/Jackett/Jackett) | 9117 | Torrent indexer aggregator |
 | [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) | 8191 | Cloudflare bypass proxy for Jackett |
-| [ChinesesubFinder](https://github.com/allanpk716/ChineseSubFinder) | 19035 | Automatic Chinese subtitle downloader |
 | [PeerBanHelper](https://github.com/Ghost-chu/PeerBanHelper) | 9898 | Peer filtering / ban for qBittorrent |
 
 ## Requirements

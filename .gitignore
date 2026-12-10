@@ -4,7 +4,6 @@ ipc-socket
 lockfile
 
 # ── Databases ──────────────────────────────────────────────
-chinesesubfinder/*
 flaresolverr/*
 jackett/*
 jellyfin/*
