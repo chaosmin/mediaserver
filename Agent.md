@@ -206,6 +206,42 @@ Import failed, path does not exist or is not accessible by Sonarr: /Downloads/so
 |---|---|
 | `jf_cn_refresh.py` | 找出元数据仍是英文/日文的条目，备份本地 NFO 后让 Jellyfin 用 MetaShark 重新刮削中文元数据 |
 | `jf_tmdb_fix.py` | 给 Jellyfin 剧集补写 TMDB id，让 MetaShark 能抓到分集标题与简介 |
+| `arr_maintainer.py` | 下载生命周期维护：清理卡死队列项 + 导入且做种达标后删除 torrent 及文件 |
+| `arr_maintainer.sh` | 上面脚本的 DSM 任务入口，带日志轮转，日志写入 `arr_maintainer.log` |
+
+### arr_maintainer 的两个任务
+
+**任务 1 — 清理卡死队列项。** qBittorrent 的排除规则拦掉全部文件后，torrent 会 0 字节瞬间"完成"，在 *arr 队列里留下永远无法导入的项。脚本按「`size == 0` 或报 `path does not exist`」识别，且要求停留超过 `MIN_STUCK_MINUTES`（默认 10 分钟），然后移除并 blocklist，让 *arr 重新搜索正常发布。
+
+**任务 2 — 删除已导入且做种达标的 torrent。** 只处理同时满足三个条件的：
+
+1. Sonarr/Radarr 历史里有 `downloadFolderImported` 记录（即确实导入成功）
+2. qBittorrent 里 `progress >= 1.0`（已下完）
+3. 做种目标达成：`ratio >= SEED_RATIO`（默认 1.0），或 `seeding_time >= SEED_TIME_HOURS`
+
+满足后调用 qBittorrent 删除 torrent 并 **deleteFiles=true** 连同本地文件一起删。因为导入用的是复制（下载目录与媒体库是不同挂载点），删除下载副本不影响媒体库。
+
+`MAX_DELETE_PER_RUN`（默认 20）限制每轮最多删多少个，避免脚本出错时一次性清空。支持 `--dry-run` 预览、`--only stuck|seed` 只跑其中一项。
+
+API key 自动从 `sonarr/config/config.xml`、`radarr/config/config.xml` 读取，无需在任务里写死。qBittorrent 走宿主机回环，已在 `AuthSubnetWhitelist` 内，无需认证。
+
+### 调度：DSM 任务计划
+
+DSM 上没有 `crontab` 二进制，`/etc/crontab` 也是 root 独占，所以用 DSM 自带的「任务计划」：
+
+控制面板 → 任务计划 → 新增 → 计划的任务 → 用户定义的脚本
+
+- 用户账号：`root`
+- 计划：每天，重复间隔 30 分钟
+- 脚本：
+
+```sh
+sh /volume1/docker/mediaserver/scripts/arr_maintainer.sh
+```
+
+### *arr 原生兜底
+
+即使这个定时任务没跑，Sonarr/Radarr 自己也会做同样的删除：下载客户端的 `removeCompletedDownloads` 已开启，索引器的做种目标 `seedCriteria.seedRatio = 1`。两者不冲突，原生机制只处理仍在队列里的下载，脚本额外覆盖历史遗留。
 
 两者都依赖 Jellyfin API，因媒体库设置了 `LocalMetadataReaderOrder=Nfo`，本地 NFO 会压过远程刮削器——脚本通过把 NFO 移开来让新元数据生效。
 
