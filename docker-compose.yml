@@ -10,7 +10,7 @@ services:
       - LOG_LEVEL=info
       - PROXY_URL=http://172.18.0.1:7890
       - CHROME_FLAGS=--disable-features=ChangeStackGuardOnFork
-    image: ghcr.io/flaresolverr/flaresolverr:v3.3.21
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
     mem_limit: 1024m
     mem_reservation: 256m
     ports:
