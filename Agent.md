@@ -159,6 +159,7 @@ docker compose pull && docker compose up -d   # 拉取新镜像并重建
   - qBittorrent：`qBittorrent/qBittorrent/config/qBittorrent.conf`（`WebUI\Username`、`Password_PBKDF2`），且 `AuthSubnetWhitelist` 已放行 `192.168.71.0/24` 与 `172.18.0.0/16`。
 - **qBittorrent API 版本陷阱**：5.x 起暂停/恢复端点由 `torrents/pause|resume` 改为 `torrents/stop|start`，用旧名字会返回 404「端点不存在」。
 - **恶意种子**：部分索引器会投递伪装成剧集的 `.exe` / `.scr`。判据是文件魔数——Windows PE 为 `4d5a`（`MZ`），真实视频应为 `1a45dfa3`（Matroska）。Sonarr 会拒绝导入并卡在 `importPending`，正确处置是 blocklist 后从队列移除并删除文件。
+- **1337x 已移除**：该站点在本网络不可达（直连超时，走代理返回 403，Cloudflare 拦截出口 IP），任何 FlareSolverr 版本都无法解决。其索引器配置已从 Jackett 移除，备份在 `jackett/config/Jackett/disabled-indexers/1337x.json.disabled-<时间戳>`。Jackett 没有「停用」开关，配置文件的**存在即代表启用**，所以恢复方式就是把这个文件拷回 `jackett/config/Jackett/Indexers/1337x.json` 再重启容器。
 - **导入积压**：`importPending` 不一定是坏事，也可能是「非升级」（现有画质更好）。这类应在 blocklist 时把 `skipRedownload=true`，否则会无限循环抓取。
 - **队列状态口径**：Sonarr 队列里的 `paused` 来自下载客户端上报；若 qBittorrent 显示在下载而 Sonarr 仍显示 `paused`，等一个轮询周期（约 1 分钟）再看。
 
