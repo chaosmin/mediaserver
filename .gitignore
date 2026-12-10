@@ -3,11 +3,21 @@
 ipc-socket
 lockfile
 
-# ── Databases ──────────────────────────────────────────────
+# ── Service config (runtime data, not source) ──────────────
 flaresolverr/*
 jackett/*
 jellyfin/*
 peerbanhelper/*
+prowlarr/*
 qBittorrent/*
 radarr/*
 sonarr/*
+
+# ── Python ─────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.log
+
+# ── Synology / macOS metadata ──────────────────────────────
+@eaDir/
+.DS_Store
