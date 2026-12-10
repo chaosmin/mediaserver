@@ -71,11 +71,41 @@ qBittorrent 的监听端口**必须**是 `6881`，与 compose 中 `6881:6881/tcp
 - linuxserver.io 系列镜像：`PUID=1026` / `PGID=101` / `TZ=Asia/Shanghai`
 - `johngong/qbittorrent` 镜像：用 `UID` / `GID`（**不是** PUID/PGID）
 
+### docker 权限
+
+`/var/run/docker.sock` 是 `root:root 660`，SSH 用户 `minchao` 默认无法操作 docker。已通过 `/etc/sudoers.d/10-docker-minchao` 授予定向免密权限：
+
+```
+minchao ALL=(root) NOPASSWD: /usr/local/bin/docker
+```
+
+调用时**必须用绝对路径**，写 `sudo docker ps` 会因 PATH 解析不到而要求密码：`sudo -n /usr/local/bin/docker ps`。
+
+注意 docker 权限实际等价于 root（可 `--privileged` 挂载宿主根目录），属于受信任账号才可授予。
+
 ## 硬件转码
 
 Jellyfin 通过 `/dev/dri` 加 `group_add: ["937"]`（DSM 的 render 组）使用 Intel QSV，J4125 支持 H.264 / HEVC 硬解。
 
 转码时 `ffmpeg` 会吃满一个核心（`ps` 里可见 100% CPU），属正常现象，不要误判为故障。
+
+## 镜像拉取与网络（重要）
+
+`ghcr.io` 与 `lscr.io` 从本机直连极慢（实测 3–100 KB/s），而 NAS 上 docker daemon 的 `registry-mirrors` **只对 Docker Hub 生效**，对 ghcr.io 无效。
+
+可用替代：**`ghcr.nju.edu.cn`**（南京大学镜像），实测 8–17 MB/s，且返回的 manifest digest 与官方一致，可确认为同一镜像。`ghcr.m.daocloud.io` 会因白名单拒绝拉取，不可用。
+
+但 docker daemon 从该镜像拉取时，个别较大 blob 会反复 `Retrying` 卡住（HTTP/2 层不稳定，curl 无此问题）。可靠做法是绕开 daemon 的 registry 客户端，用 curl 取 blob 后手工组装并 `docker load`：
+
+```bash
+# 1) 取 amd64 manifest 与 config，列出各层 digest/size
+# 2) 逐层 curl 下载 blob 并解压为 layer.tar
+# 3) 生成 docker load 用的 manifest.json：
+#    [{"Config":"<config_hex>.json","RepoTags":["<目标镜像名>"],"Layers":["L00/layer.tar",...]}]
+# 4) tar -cf - manifest.json <config>.json */layer.tar | docker load
+```
+
+解压层后，`Config` 与 `Layers` 路径都用相对路径；layer 数量必须等于 config 中 `rootfs.diff_ids` 的数量，否则 load 会失败。
 
 ## 目录挂载
 
