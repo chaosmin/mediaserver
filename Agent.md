@@ -147,6 +147,41 @@ docker compose pull && docker compose up -d   # 拉取新镜像并重建
 
 改完 `docker-compose.yml` **必须** `docker compose up -d` 才生效，`restart` 不会应用新的挂载或端口。
 
+## 恶意种子防护
+
+公共索引器会投递伪装成剧集的 `.exe` / `.scr`（常冒用 `CAKES`、`MeGusta`、`FLUX` 等发布组名义），实际是 1–2 GB 的 Windows 加载器。Sonarr/Radarr 在**抓取阶段看不到种子内的文件名**，只看标题、大小和索引器属性，所以拦截点必须放在下载器和导入阶段。
+
+已配置三层，各自覆盖不同缺口：
+
+| 层 | 位置 | 作用 | 局限 |
+|---|---|---|---|
+| 1 | qBittorrent `Excluded file names` | 命中扩展名的文件标记为「不下载」，**不落盘、不耗带宽** | 只对**新添加**的种子生效；若种子里只有可执行文件，会 0 字节瞬间"完成"，在队列里留下卡死项 |
+| 2 | Sonarr/Radarr 每个索引器的 `Fail Downloads` | 导入被拒时自动失败 + 拉黑 + 从客户端删除 | 只对 Sonarr **能看见的文件**生效；被第 1 层拦掉后没有文件，它不会触发 |
+| 3 | 自定义格式 `Executable Release`（-10000 分） | 发布标题里带可执行扩展名的，抓取前直接拒绝 | 标题通常不含扩展名，只覆盖一部分 |
+
+第 1 层存于 `qBittorrent.conf` 的 `Session\ExcludedFileNames`（每行一个通配符，匹配**不区分大小写**），当前覆盖 21 种扩展名的大小写共 42 条规则，含 `exe/scr/pif/bat/cmd/com/msi/vbs/vbe/js/jse/wsf/wsh/hta/lnk/ps1/cpl/pac/url/reg/dll`。用 API 设置：
+
+```bash
+curl -s -b <cookie> http://127.0.0.1:8080/api/v2/app/setPreferences \
+  --data-urlencode 'json={"excluded_file_names_enabled":true,"excluded_file_names":"*.exe\n*.scr\n..."}'
+```
+
+第 2 层在 API 里是索引器的 `failDownloads` 字段，**数值枚举**：`0` = Executables，`1` = Potentially Dangerous，两项都要勾就是 `[0, 1]`。默认是 `[]`（都关）。注意字符串值会被拒绝（`The requested operation requires an element of type 'Number'`）。
+
+第 3 层正则：`\.(exe|scr|com|bat|cmd|lnk|msi|pif|vbs|js|ps1|hta)$`。
+
+### 副作用：0 字节的卡死队列项
+
+第 1 层拦掉全部文件后，Torrent 会立即"完成"但磁盘上没有内容，Sonarr 每 90 秒报一次：
+
+```
+Import failed, path does not exist or is not accessible by Sonarr: /Downloads/sonarr/xxx.exe
+```
+
+这种项不会被 `Fail Downloads` 处理（它需要看到文件）。处置方式：在队列里勾选 **Remove from client + Blocklist** 手动清掉。出现频率取决于索引器质量。
+
+> 任何按名字的防护都拦不住**把可执行文件改名成 `.mkv`** 的情况（魔数仍是 `4d5a`）。要查这类，只能按内容扫描：`xxd -l 2 -p <file>` 看是否为 `4d5a`（Windows PE）或 `7f454c46`（Linux ELF）。
+
 ## 排查要点
 
 - **健康检查**：
@@ -158,7 +193,7 @@ docker compose pull && docker compose up -d   # 拉取新镜像并重建
   - Jackett：`jackett/config/Jackett/ServerConfig.json` 里的 `APIKey`
   - qBittorrent：`qBittorrent/qBittorrent/config/qBittorrent.conf`（`WebUI\Username`、`Password_PBKDF2`），且 `AuthSubnetWhitelist` 已放行 `192.168.71.0/24` 与 `172.18.0.0/16`。
 - **qBittorrent API 版本陷阱**：5.x 起暂停/恢复端点由 `torrents/pause|resume` 改为 `torrents/stop|start`，用旧名字会返回 404「端点不存在」。
-- **恶意种子**：部分索引器会投递伪装成剧集的 `.exe` / `.scr`。判据是文件魔数——Windows PE 为 `4d5a`（`MZ`），真实视频应为 `1a45dfa3`（Matroska）。Sonarr 会拒绝导入并卡在 `importPending`，正确处置是 blocklist 后从队列移除并删除文件。
+- **恶意种子**：详见上文「恶意种子防护」。判据是文件魔数——Windows PE 为 `4d5a`（`MZ`），真实视频应为 `1a45dfa3`（Matroska）。
 - **1337x 已移除**：该站点在本网络不可达（直连超时，走代理返回 403，Cloudflare 拦截出口 IP），任何 FlareSolverr 版本都无法解决。其索引器配置已从 Jackett 移除，备份在 `jackett/config/Jackett/disabled-indexers/1337x.json.disabled-<时间戳>`。Jackett 没有「停用」开关，配置文件的**存在即代表启用**，所以恢复方式就是把这个文件拷回 `jackett/config/Jackett/Indexers/1337x.json` 再重启容器。
 - **导入积压**：`importPending` 不一定是坏事，也可能是「非升级」（现有画质更好）。这类应在 blocklist 时把 `skipRedownload=true`，否则会无限循环抓取。
 - **队列状态口径**：Sonarr 队列里的 `paused` 来自下载客户端上报；若 qBittorrent 显示在下载而 Sonarr 仍显示 `paused`，等一个轮询周期（约 1 分钟）再看。
